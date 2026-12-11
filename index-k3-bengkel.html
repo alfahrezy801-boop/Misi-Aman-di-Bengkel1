@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<!-- viewport: wajib agar tampilan pas di layar HP -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Misi Aman di Bengkel</title>
+<style>
+  /* ===== 1. WARNA & DASAR TAMPILAN =====
+     Ubah warna tema cukup di sini (variabel :root). */
+  :root{
+    --bg1:#fff0da; --bg2:#ffd7b0;      /* latar gradasi */
+    --card:#ffffff; --ink:#1d2b2a; --muted:#5a6b69;
+    --main:#c2570a; --main-dark:#9a4306; /* warna tombol utama */
+    --good:#1f9d55; --good-bg:#e6f7ec;
+    --bad:#d64545;  --bad-bg:#fdeaea;
+    --gold:#f2a900;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; padding:16px;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    color:var(--ink); line-height:1.55;
+    background:linear-gradient(160deg,var(--bg1),var(--bg2)) fixed;
+    display:flex; justify-content:center; align-items:flex-start;
+  }
+  .game{width:100%; max-width:640px}
+
+  /* ===== 2. PAPAN SKOR & NYAWA (HUD) ===== */
+  .hud{
+    display:flex; justify-content:space-between; align-items:center;
+    background:var(--card); border-radius:16px; padding:10px 16px;
+    box-shadow:0 2px 8px rgba(0,0,0,.08); margin-bottom:12px; font-weight:700;
+  }
+  .lives{font-size:1.35rem; letter-spacing:2px}
+  .score{color:var(--main-dark)}
+
+  /* ===== 3. KARTU CERITA ===== */
+  .card{
+    background:var(--card); border-radius:20px; padding:22px 20px;
+    box-shadow:0 6px 20px rgba(0,0,0,.10); animation:masuk .35s ease;
+  }
+  @keyframes masuk{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none}}
+  @media (prefers-reduced-motion:reduce){.card{animation:none}}
+  .emoji{font-size:3.4rem; text-align:center; margin-bottom:4px}
+  h1,h2{margin:.2em 0 .5em; text-align:center; line-height:1.25}
+  h1{font-size:1.6rem; color:var(--main-dark)}
+  h2{font-size:1.3rem}
+  .tag{
+    display:inline-block; font-size:.78rem; font-weight:700; padding:3px 10px;
+    border-radius:99px; background:#fdebd6; color:var(--main-dark); margin-bottom:6px;
+  }
+  .tag.kuis{background:#fff3d6; color:#8a5a00}
+  .center{text-align:center}
+  p{margin:.6em 0}
+
+  /* ===== 4. TOMBOL PILIHAN ===== */
+  .choices{display:flex; flex-direction:column; gap:10px; margin-top:16px}
+  button{
+    font:inherit; font-weight:600; text-align:left; cursor:pointer;
+    padding:14px 16px; min-height:52px;      /* cukup besar untuk disentuh jari */
+    border:2px solid #f0d9bf; border-radius:14px; background:#fffaf4; color:var(--ink);
+    transition:transform .1s, background .15s, border-color .15s;
+  }
+  button:hover:not(:disabled){background:#ffefdb; border-color:var(--main)}
+  button:active:not(:disabled){transform:scale(.98)}
+  button:focus-visible{outline:3px solid var(--gold); outline-offset:2px}
+  button.utama{background:var(--main); border-color:var(--main); color:#fff; text-align:center}
+  button.utama:hover:not(:disabled){background:var(--main-dark); border-color:var(--main-dark)}
+  button:disabled{cursor:default}
+  button.benar{background:var(--good-bg); border-color:var(--good)}
+  button.salah{background:var(--bad-bg); border-color:var(--bad)}
+
+  /* ===== 5. KOTAK UMPAN BALIK / PENJELASAN ===== */
+  .fb{margin-top:16px; padding:14px 16px; border-radius:14px; border-left:6px solid}
+  .fb.good{background:var(--good-bg); border-color:var(--good)}
+  .fb.bad{background:var(--bad-bg); border-color:var(--bad)}
+  .fb.info{background:#eef4ff; border-color:#4a7bd8}
+  .fb strong{display:block; margin-bottom:2px}
+
+  /* ===== 6. LAYAR AKHIR ===== */
+  .ringkas{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; font-size:.85rem; margin:14px 0}
+  .ringkas div{background:#fff4e6; border-radius:12px; padding:10px; text-align:center}
+  .ringkas b{display:block; font-size:1.5rem; color:var(--main-dark)}
+  ul.belajar{padding-left:20px; margin:8px 0}
+  ul.belajar li{margin:6px 0}
+
+  @media (min-width:600px){
+    body{padding:32px 16px}
+    .card{padding:30px 32px}
+    h1{font-size:1.9rem}
+  }
+</style>
+</head>
+<body>
+<div class="game">
+  <!-- HUD: nyawa & skor, diperbarui oleh JavaScript -->
+  <div class="hud" id="hud" aria-live="polite">
+    <span class="lives" id="lives"></span>
+    <span class="score" id="score"></span>
+  </div>
+  <!-- Semua isi scene digambar ke dalam elemen ini -->
+  <main class="card" id="layar"></main>
+</div>
+
+<script>
+/* =====================================================================
+   BAGIAN A — PENGATURAN GAME
+   Angka-angka ini boleh kamu ubah.
+   ===================================================================== */
+const NYAWA_AWAL   = 3;    // jumlah nyawa di awal
+const POIN_KUIS    = 20;   // poin untuk jawaban kuis yang benar
+const SYARAT_MENANG = 100;  // skor minimal agar mendapat ending baik
+
+/* =====================================================================
+   BAGIAN B — ISI CERITA (GANTI CERITA DI SINI!)
+   Setiap scene punya "kunci" (mis. start, briefing, q1).
+   - Scene cerita : emoji, judul, teks, pilihan[]
+       pilihan = { teks, skor, nyawa, pesan, tuju }
+         skor  : poin yang didapat (boleh 0)
+         nyawa : 0 atau -1 (kurangi nyawa)
+         pesan : umpan balik setelah memilih
+         tuju  : kunci scene berikutnya ("ending" = selesai)
+   - Scene kuis   : tipe:"kuis", pertanyaan, opsi[], benar (nomor opsi
+       yang benar, mulai dari 0), penjelasan, tuju
+   ===================================================================== */
+const JUDUL_GAME  = "Misi Aman di Bengkel";
+const EMOJI_JUDUL = "🦺🔧⚡";
+const INTRO = "Hari pertama magang Dina di bengkel! Bantu Dina melewati satu hari kerja tanpa kecelakaan. Pilih tindakan yang aman dan jawab kuis K3 (Keselamatan dan Kesehatan Kerja) dengan benar.";
+
+const SCENE = {
+
+  /* ---- Scene 1: pembuka ---- */
+  start:{
+    emoji:"🏭", judul:"Hari Pertama Magang",
+    teks:"Dina, siswa SMK yang magang, tiba di bengkel pukul 07.00. Mesin-mesin besar, kabel, dan alat berat ada di mana-mana. Pak Budi, supervisor, belum terlihat. Apa yang Dina lakukan lebih dulu?",
+    pilihan:[
+      {teks:"🪖 Pakai helm, sepatu safety, dan kacamata pelindung", skor:10, nyawa:0,
+       pesan:"Tepat! Alat Pelindung Diri (APD) dipakai sebelum masuk area kerja.", tuju:"q1"},
+      {teks:"🙋 Cari Pak Budi dan tanya aturan keselamatan", skor:10, nyawa:0,
+       pesan:"Bertanya sebelum bekerja adalah kebiasaan yang baik.", tuju:"briefing"},
+      {teks:"🩴 Langsung masuk saja, pakai sandal biar santai", skor:0, nyawa:-1,
+       pesan:"Sandal tidak melindungi kaki dari benda jatuh, tajam, atau panas.", tuju:"tegur"}
+    ]
+  },
+
+  /* ---- Scene 2: ditegur (jalur salah) ---- */
+  tegur:{
+    emoji:"😠", judul:"Ditegur Pak Budi",
+    teks:"Pak Budi muncul dan menghentikan Dina di pintu. \"Berhenti! Area ini wajib sepatu safety. Satu kaki terlindas komponen saja bisa membuatmu pulang ke rumah sakit!\"",
+    pilihan:[
+      {teks:"🙏 Minta maaf, lalu ganti dengan sepatu safety", skor:5, nyawa:0,
+       pesan:"Mengakui kesalahan dan segera memperbaikinya adalah sikap yang baik.", tuju:"briefing"},
+      {teks:"😒 Bilang \"sebentar saja kok, Pak\"", skor:0, nyawa:-1,
+       pesan:"Kecelakaan bisa terjadi dalam sedetik, tidak peduli seberapa singkat.", tuju:"lantai"}
+    ]
+  },
+
+  /* ---- Scene 3: arahan keselamatan ---- */
+  briefing:{
+    emoji:"📋", judul:"Arahan Keselamatan",
+    teks:"Pak Budi mengumpulkan peserta magang dan menjelaskan rambu K3: segitiga kuning untuk peringatan bahaya, lingkaran merah untuk larangan, dan persegi hijau untuk petunjuk keselamatan. Lalu Pak Budi menunjukkan letak kotak P3K dan jalur evakuasi.",
+    pilihan:[
+      {teks:"📝 Catat dan perhatikan letak jalur evakuasi", skor:10, nyawa:0,
+       pesan:"Mengetahui jalur evakuasi bisa menyelamatkan nyawa saat darurat.", tuju:"q1"},
+      {teks:"📱 Sambil main HP, nanti juga tahu sendiri", skor:0, nyawa:-1,
+       pesan:"Informasi penting terlewat dan Pak Budi harus mengulang penjelasan.", tuju:"q1"}
+    ]
+  },
+
+  /* ---- Scene 4: bahaya listrik dan lantai licin ---- */
+  lantai:{
+    emoji:"⚡", judul:"Kabel Terkelupas!",
+    teks:"Saat berkeliling, Dina melihat kabel mesin bubut yang isolasinya terkelupas dan genangan oli di lantai dekat kabel itu. Seorang teman hampir berjalan ke arah sana.",
+    pilihan:[
+      {teks:"🔌 Cegah teman mendekat, matikan sumber listrik, lapor Pak Budi", skor:10, nyawa:0,
+       pesan:"Cepat dan aman! Bahaya diisolasi sebelum ada korban.", tuju:"q2"},
+      {teks:"🪧 Pasang tanda \"Awas Licin\" dan beri tahu Pak Budi", skor:10, nyawa:0,
+       pesan:"Tanda peringatan melindungi orang lain sambil menunggu perbaikan.", tuju:"q2"},
+      {teks:"🩹 Tutup kabel dengan isolasi kertas sendiri", skor:0, nyawa:-1,
+       pesan:"Memperbaiki instalasi listrik tanpa keahlian sangat berbahaya. Itu tugas teknisi.", tuju:"q2"}
+    ]
+  },
+
+  /* ---- Scene 5: mengangkat beban ---- */
+  angkat:{
+    emoji:"📦", judul:"Kardus Komponen Berat",
+    teks:"Pak Budi meminta Dina memindahkan kardus berisi komponen mesin dari lantai ke rak. Kardusnya terlihat berat. Tidak ada troli di dekat situ.",
+    pilihan:[
+      {teks:"🏋️ Tekuk lutut, punggung tegak, rapatkan kardus ke badan", skor:10, nyawa:0,
+       pesan:"Posisi ini mengurangi beban pada tulang belakang.", tuju:"q3"},
+      {teks:"🤝 Minta bantuan teman untuk mengangkat berdua", skor:10, nyawa:0,
+       pesan:"Meminta bantuan untuk beban berat itu bukan kelemahan, tapi keselamatan.", tuju:"q3"},
+      {teks:"💨 Bungkuk dan angkat cepat sendirian", skor:0, nyawa:-1,
+       pesan:"Punggung Dina terasa nyeri. Mengangkat sambil membungkuk bisa menyebabkan cedera.", tuju:"q3"}
+    ]
+  },
+
+  /* ---- Scene 6: kebakaran (rintangan utama) ---- */
+  kebakaran:{
+    emoji:"🔥", judul:"Api di Panel Mesin!",
+    teks:"Tiba-tiba terdengar percikan, lalu api kecil menyala dari panel listrik sebuah mesin. Asap mulai naik. Di dinding dekat Dina ada APAR (Alat Pemadam Api Ringan) dan ember berisi air.",
+    pilihan:[
+      {teks:"🚨 Teriak memberi tahu, bunyikan alarm, lalu ambil APAR", skor:15, nyawa:0,
+       pesan:"Tepat! Beri tahu orang lain dulu, lalu padamkan api selagi masih kecil.", tuju:"q4"},
+      {teks:"🪣 Siram api dengan seember air", skor:0, nyawa:-1,
+       pesan:"Bahaya! Air bisa menghantarkan listrik dan membuat Dina tersengat.", tuju:"q4"},
+      {teks:"🏃 Lari keluar tanpa memberi tahu siapa pun", skor:0, nyawa:-1,
+       pesan:"Teman-teman di dalam tidak tahu ada bahaya dan api bisa membesar.", tuju:"q4"}
+    ]
+  },
+
+  /* ---- Scene 7: laporan akhir hari ---- */
+  penutup:{
+    emoji:"🌇", judul:"Laporan Akhir Hari",
+    teks:"Api berhasil dipadamkan dan semua orang selamat. Sore harinya Pak Budi meminta setiap orang menyampaikan kejadian berbahaya atau nyaris celaka (near miss) hari itu. Dina teringat bahwa ia hampir tersandung kabel di lorong.",
+    pilihan:[
+      {teks:"📣 Laporkan kejadian nyaris celaka agar lorong diperbaiki", skor:15, nyawa:0,
+       pesan:"Laporan near miss mencegah kecelakaan di masa depan.", tuju:"ending"},
+      {teks:"✍️ Tulis laporan lengkap dan usulkan pemasangan rambu", skor:15, nyawa:0,
+       pesan:"Laporan tertulis dan usulan solusi membantu bengkel menjadi lebih aman.", tuju:"ending"},
+      {teks:"🤐 Diam saja supaya tidak dimarahi", skor:0, nyawa:-1,
+       pesan:"Bahaya yang tidak dilaporkan akan tetap ada dan bisa mencelakai orang lain.", tuju:"ending"}
+    ]
+  },
+
+  /* ---- KUIS 1 ---- */
+  q1:{
+    tipe:"kuis", emoji:"🧠", judul:"Kuis 1: Alat Pelindung Diri",
+    pertanyaan:"Alat pelindung diri (APD) apa yang melindungi kepala dari benda yang jatuh?",
+    opsi:["Kacamata safety","Sarung tangan","Helm safety"],
+    benar:2,
+    penjelasan:"Helm safety melindungi kepala dari benturan dan benda jatuh. Kacamata safety melindungi mata dari percikan, dan sarung tangan melindungi tangan dari benda tajam, panas, atau bahan kimia.",
+    tuju:"lantai"
+  },
+
+  /* ---- KUIS 2 ---- */
+  q2:{
+    tipe:"kuis", emoji:"🧠", judul:"Kuis 2: Bahaya Listrik",
+    pertanyaan:"Kamu menemukan kabel listrik yang terkelupas. Tindakan pertama yang benar adalah...",
+    opsi:["Menyentuhnya untuk memeriksa apakah masih ada arus","Menjauh, mematikan sumber listrik jika aman, dan melapor","Membiarkannya karena itu bukan tugasmu"],
+    benar:1,
+    penjelasan:"Kabel terkelupas bisa menyengat. Jangan disentuh. Jauhi, matikan sumber listrik jika aman, lalu laporkan agar teknisi yang berwenang memperbaikinya. Membiarkan bahaya berarti membahayakan orang lain.",
+    tuju:"angkat"
+  },
+
+  /* ---- KUIS 3 ---- */
+  q3:{
+    tipe:"kuis", emoji:"🧠", judul:"Kuis 3: Angkat Beban",
+    pertanyaan:"Bagaimana posisi yang benar saat mengangkat beban berat dari lantai?",
+    opsi:["Menekuk lutut, punggung tegak, beban dekat badan","Membungkuk dengan lutut lurus","Memutar badan sambil mengangkat"],
+    benar:0,
+    penjelasan:"Gunakan kekuatan kaki, bukan punggung: tekuk lutut, jaga punggung tetap tegak, dan dekatkan beban ke badan. Membungkuk atau memutar badan saat mengangkat berisiko cedera tulang belakang.",
+    tuju:"kebakaran"
+  },
+
+  /* ---- KUIS 4 ---- */
+  q4:{
+    tipe:"kuis", emoji:"🧠", judul:"Kuis 4: Kebakaran Listrik",
+    pertanyaan:"Mengapa api akibat korsleting listrik tidak boleh dipadamkan dengan air?",
+    opsi:["Karena air bisa merusak cat mesin","Karena api listrik tidak panas","Karena air menghantarkan listrik sehingga bisa menyengat"],
+    benar:2,
+    penjelasan:"Air dapat menghantarkan listrik, sehingga penyiram bisa tersengat. Untuk api listrik gunakan APAR yang sesuai (misalnya jenis CO2 atau powder) dan matikan sumber listriknya bila aman.",
+    tuju:"penutup"
+  }
+};
+
+/* Tiga pelajaran yang ditampilkan di layar akhir */
+const PELAJARAN = [
+  "🦺 APD: helm, sepatu safety, kacamata, dan sarung tangan dipakai sebelum bekerja.",
+  "⚡ Bahaya listrik: jangan sentuh kabel rusak, matikan sumber listrik, dan lapor. Api listrik jangan disiram air.",
+  "📣 Budaya aman: angkat beban dengan benar dan laporkan setiap kejadian nyaris celaka."
+];
+
+/* Teks ending (ubah sesuai ceritamu) */
+const ENDING = {
+  baik:{
+    emoji:"🏆", judul:"Ending Baik: Magang Aman!",
+    teks:"Hari pertama magang selesai tanpa ada yang terluka. Pak Budi memuji sikap disiplin Dina, dan bengkel memasang rambu baru di lorong berkat laporannya. Dina dipilih menjadi Duta K3 untuk peserta magang berikutnya!"
+  },
+  buruk:{
+    emoji:"🚑", judul:"Ending Buruk: Terjadi Kecelakaan",
+    teks:"Kurangnya kehati-hatian membuat bengkel mengalami kecelakaan kerja. Dina dan timnya sadar bahwa K3 bukan sekadar aturan, tetapi cara menjaga keselamatan semua orang. Ayo coba lagi dan buat hari magang yang aman!"
+  }
+};
+
+/* =====================================================================
+   BAGIAN C — MESIN GAME (tidak perlu diubah)
+   ===================================================================== */
+let nyawa, skor, benarKuis, jumlahKuis;   // status permainan
+const elLayar = document.getElementById("layar");
+const elNyawa = document.getElementById("lives");
+const elSkor  = document.getElementById("score");
+
+/* Fungsi kecil untuk membuat elemen HTML dengan aman (memakai textContent) */
+function el(tag, kelas, teks){
+  const e = document.createElement(tag);
+  if (kelas) e.className = kelas;
+  if (teks !== undefined) e.textContent = teks;
+  return e;
+}
+
+/* Memperbarui tampilan nyawa dan skor */
+function perbaruiHUD(){
+  elNyawa.textContent = "❤️".repeat(Math.max(nyawa,0)) + "🖤".repeat(NYAWA_AWAL - Math.max(nyawa,0));
+  elNyawa.setAttribute("aria-label", "Nyawa: " + nyawa + " dari " + NYAWA_AWAL);
+  elSkor.textContent = "⭐ Skor: " + skor;
+}
+
+/* Layar judul / awal permainan (juga dipakai tombol Main Lagi) */
+function mulai(){
+  nyawa = NYAWA_AWAL; skor = 0; benarKuis = 0; jumlahKuis = 0;
+  perbaruiHUD();
+  elLayar.replaceChildren(
+    el("div","emoji",EMOJI_JUDUL),
+    el("h1",null,JUDUL_GAME),
+    el("p","center",INTRO),
+    el("p","center","❤️ Kamu punya 3 nyawa. Jawaban atau tindakan yang salah mengurangi nyawa."),
+  );
+  const b = el("button","utama","▶️ Mulai Petualangan");
+  b.onclick = () => tampilkan("start");
+  const wrap = el("div","choices"); wrap.append(b);
+  elLayar.append(wrap);
+}
+
+/* Menampilkan satu scene sesuai kuncinya */
+function tampilkan(kunci){
+  if (kunci === "ending") return akhir();
+  const s = SCENE[kunci];
+  elLayar.replaceChildren(
+    el("div","center", ""),
+    el("div","emoji", s.emoji)
+  );
+  elLayar.firstChild.append(el("span", s.tipe==="kuis" ? "tag kuis" : "tag", s.tipe==="kuis" ? "📝 KUIS" : "📖 CERITA"));
+  elLayar.append(el("h2",null,s.judul));
+  if (s.tipe === "kuis") tampilKuis(s); else tampilCerita(s);
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+/* ---- Scene cerita: tampilkan teks + 2–3 tombol pilihan ---- */
+function tampilCerita(s){
+  elLayar.append(el("p",null,s.teks));
+  const wrap = el("div","choices");
+  s.pilihan.forEach(p => {
+    const b = el("button",null,p.teks);
+    b.onclick = () => pilih(p, wrap);
+    wrap.append(b);
+  });
+  elLayar.append(wrap);
+}
+
+/* Saat pemain memilih: ubah skor/nyawa, tampilkan umpan balik, lalu lanjut */
+function pilih(p, wrap){
+  skor += p.skor;
+  nyawa += p.nyawa;            // p.nyawa bernilai 0 atau -1
+  perbaruiHUD();
+  const buruk = p.nyawa < 0;
+  const fb = el("div","fb " + (buruk ? "bad" : "good"));
+  fb.append(
+    el("strong",null, buruk ? "❌ Kurang tepat (−1 nyawa)" : "✅ Pilihan bagus!" + (p.skor ? " (+" + p.skor + " poin)" : "")),
+    el("span",null,p.pesan)
+  );
+  tombolLanjut(fb, p.tuju, wrap);
+}
+
+/* ---- Scene kuis: 3 pilihan jawaban + penjelasan ---- */
+function tampilKuis(s){
+  elLayar.append(el("p",null,s.pertanyaan));
+  const wrap = el("div","choices");
+  const tombol = s.opsi.map((teks,i) => {
+    const b = el("button",null,String.fromCharCode(65+i) + ". " + teks);
+    b.onclick = () => jawab(s, i, tombol, wrap);
+    wrap.append(b);
+    return b;
+  });
+  elLayar.append(wrap);
+}
+
+/* Memeriksa jawaban kuis */
+function jawab(s, i, tombol, wrap){
+  jumlahKuis++;
+  const betul = (i === s.benar);
+  tombol.forEach(b => b.disabled = true);   // kunci semua tombol
+  tombol[s.benar].classList.add("benar");
+  if (betul){ skor += POIN_KUIS; benarKuis++; }
+  else { nyawa -= 1; tombol[i].classList.add("salah"); }
+  perbaruiHUD();
+  const fb = el("div","fb " + (betul ? "good" : "bad"));
+  fb.append(
+    el("strong",null, betul ? "✅ Benar! (+" + POIN_KUIS + " poin)" : "❌ Belum tepat (−1 nyawa)"),
+    el("span",null,s.penjelasan)    // penjelasan jawaban selalu tampil
+  );
+  tombolLanjut(fb, s.tuju, wrap);
+}
+
+/* Menambah kotak umpan balik + tombol Lanjut.
+   Jika nyawa habis, langsung menuju ending buruk. */
+function tombolLanjut(fb, tujuan, wrap){
+  wrap.querySelectorAll("button").forEach(b => b.disabled = true);
+  const lanjut = el("button","utama", nyawa <= 0 ? "💔 Lihat Hasil" : "Lanjut ➡️");
+  lanjut.style.marginTop = "14px";
+  lanjut.onclick = () => nyawa <= 0 ? akhir() : tampilkan(tujuan);
+  elLayar.append(fb, lanjut);
+  lanjut.scrollIntoView({behavior:"smooth", block:"nearest"});
+  lanjut.focus({preventScroll:true});
+}
+
+/* ---- Layar ending: baik jika masih hidup & skor cukup, selain itu buruk ---- */
+function akhir(){
+  const menang = nyawa > 0 && skor >= SYARAT_MENANG;
+  const e = menang ? ENDING.baik : ENDING.buruk;
+  const ring = el("div","ringkas");
+  [["⭐ Skor", skor],["❤️ Nyawa", Math.max(nyawa,0)],["✅ Kuis benar", benarKuis + "/" + jumlahKuis]]
+    .forEach(([k,v]) => { const d = el("div"); d.append(el("b",null,String(v)), el("span",null,k)); ring.append(d); });
+  const ul = el("ul","belajar");
+  PELAJARAN.forEach(t => ul.append(el("li",null,t)));
+  const ulang = el("button","utama","🔄 Main Lagi");
+  ulang.onclick = mulai;                    // Main Lagi: ulang dari awal
+  const wrap = el("div","choices"); wrap.append(ulang);
+  elLayar.replaceChildren(
+    el("div","emoji",e.emoji), el("h2",null,e.judul), el("p",null,e.teks),
+    ring, el("strong",null,"📚 Yang sudah kamu pelajari:"), ul, wrap
+  );
+  if (!menang && nyawa > 0)
+    elLayar.insertBefore(el("p","center","Skor belum mencapai " + SYARAT_MENANG + ". Pilih tindakan dan jawaban yang lebih tepat!"), ring);
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+mulai();   // jalankan game saat halaman dibuka
+</script>
+</body>
+</html>
